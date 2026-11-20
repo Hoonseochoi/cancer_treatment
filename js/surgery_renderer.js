@@ -58,6 +58,17 @@ function buildSurgeryPolicy(results) {
     // 위·십이지장, 대장 양성종양 및 용종 진단비 — 진단비지만 용종을 떼면 함께 나온다.
     // 수술비 담보가 아니라 지금까지 어느 화면에도 안 잡혔다.
     p.용종 = val(find(/양성종양및용종진단비/));
+    // 질병 비급여 수술비(병원급별) — 비급여 수술을 받으면 병원 등급별 세부보장이 각각 나온다(약관 2-111 제2조).
+    //   같은 질병으로 여러 번 받아도 하나만, 365일이 지나면 다시 지급.
+    p.비급여 = { 일반: val(find(/질병비급여수술비/)), 종합: val(find(/질병종합병원비급여수술비/)),
+                 상급: val(find(/질병상급종합병원비급여수술비/)) };
+    // 4대특정질병 치료·수술비 — (3대특정질병) 체외충격파쇄석술·제왕절개·요실금 급여 각 연간 1회,
+    //   (선천이상) 선천성이상 수술 연간 1회(약관 2-126 제1조). 질병수술비 면책(O코드 등)과 무관하다.
+    p.특정4 = { 삼대: val(find(/4대특정질병치료·?수술비\(3대특정질병\)/)), 선천: val(find(/4대특정질병치료·?수술비\(선천이상\)/)) };
+    // 심질환 스텐트삽입술 및 풍선혈관성형수술비(급여) — 뇌·심장 담보로 분류돼 kind가 surgery가 아니다.
+    const allFind = re => (results || []).find(r => r && re.test(norm(r.name)));
+    p.심스텐트 = val(allFind(/심질환스텐트삽입술/));
+    p.뇌스텐트 = val(allFind(/뇌질환스텐트삽입술/));
 
     // ── 메리츠 ──
     //   질병수술비는 입원·통원 구분 없이 수술 1회당 — 위 '입원' 자리에 들어간다.
@@ -144,19 +155,27 @@ function calcSurgeryVariant(policy, s, v) {
             else rows.push({ k, s: '질병수술비에 더해 한 번 더', v: policy.추가, on: true, c: '매회' });
         }
     } else if (base > 0) {
-        // 특약마다 한 줄. 같은 특약 안에서는 입원·통원 중 큰 쪽 하나.
+        // 특약마다 한 줄. 입원(2일 이상)과 통원(외래·당일입원)은 별개 담보지만 한 수술에 하나만 나온다.
+        // 둘 다 가입돼 있으면 금액을 나란히 적는다. 당일퇴원 술기는 통원 쪽 금액으로 잡는다.
+        const won = n => (typeof formatKoAmount === 'function' ? formatKoAmount(n) : n + '만원');
         const fams = (policy.baseFam && policy.baseFam.length) ? policy.baseFam
-            : [{ 입원: policy.입원, 통원: policy.통원, base, exIV: false }];
+            : [{ 입원: policy.입원, 통원: policy.통원, base, exIV: false, key: '' }];
         const multi = fams.filter(f => f.base > 0).length > 1;
+        const dayCase = /당일/.test((v && v.label) || '');
         fams.forEach(f => {
             if (!(f.base > 0)) return;
-            const io = f.입원 >= f.통원 ? '입원' : '통원';
-            const tag = f.exIV ? 'Ⅳ' : (multi && /Ⅱ/.test(f.key || '') ? 'Ⅱ' : '');
-            const name = `질병 ${io} 수술비${tag}`;
+            const roman = ((f.key || '').match(/수술비(Ⅰ|Ⅱ|Ⅲ|Ⅳ|Ⅴ)/) || [])[1] || '';
+            const tag = (f.exIV || multi) ? roman + (/경증질병제외/.test(f.key || '') ? '(경증질병 제외)' : '') : '';
+            const both = f.입원 > 0 && f.통원 > 0;
+            const out = dayCase ? f.통원 > 0 : f.통원 > f.입원;
+            const amt = out ? f.통원 : f.입원;
+            const name = both ? `질병 입원·통원 수술비${tag}` : `질병 ${f.입원 > 0 ? '입원' : '통원'} 수술비${tag}`;
+            const pair = both ? `입원 ${won(f.입원)} / 통원 ${won(f.통원)} 중 하나만${dayCase ? ' — 당일퇴원은 통원' : ''}`
+                              : (f.입원 > 0 ? '2일 이상 입원 수술' : '외래·당일입원 수술');
             const iv = f.exIV && surgeryIVExcluded(s, v);
-            if (blocked('base')) rows.push({ k: name, s: exWhy, v: 0, on: false });
-            else if (iv) rows.push({ k: name, s: `제6조②${iv} — 수술비Ⅳ 면책`, v: 0, on: false });
-            else rows.push({ k: name, s: '입원·통원 중 택일', v: f.base, on: true });
+            if (blocked('base')) rows.push({ k: name, s: exWhy, v: 0, on: false, c: '매회' });
+            else if (iv) rows.push({ k: name, s: `제6조②${iv} — 수술비Ⅳ 면책`, v: 0, on: false, c: '매회' });
+            else rows.push({ k: name, s: pair, v: amt, on: true, c: '매회' });
         });
     }
     // g5/g8이 null이면 분류표에 대응 항목이 없다는 뜻이다(하이푸 등 비수술 시술).
@@ -226,6 +245,27 @@ function calcSurgeryVariant(policy, s, v) {
     if (policy.용종 > 0 && /대장|위·십이지장|식도·결장·항문/.test(s.benign || '')) {
         rows.push({ k: '위·십이지장, 대장 양성종양 및 용종 진단비', s: '연간 1회한',
                     v: policy.용종, on: true });
+    }
+    // 질병 비급여 수술비 — 비급여로만 하는 시술(nc:'always')은 지급, 급여·비급여가 갈리는 시술(nc:'often')은
+    // 비급여로 받았을 때 붙는 금액을 +로만 보여준다. 종합·상급종합 세부보장은 병원 등급을 몰라 +로 둔다.
+    const nb = policy.비급여 || {};
+    if (s.nc && (nb.일반 || nb.종합 || nb.상급)) {
+        const sure = s.nc === 'always';
+        const why = sure ? '비급여 시술 · 같은 질병 1회(365일 후 다시)' : '비급여로 시행한 경우 · 같은 질병 1회';
+        if (nb.일반) rows.push({ k: '질병 비급여 수술비', s: why, v: nb.일반, on: sure, opt: !sure });
+        if (nb.종합) rows.push({ k: '질병 종합병원 비급여 수술비', s: '종합병원(상급 포함)에서 받은 경우', v: nb.종합, on: false, opt: true });
+        if (nb.상급) rows.push({ k: '질병 상급종합병원 비급여 수술비', s: '상급종합병원에서 받은 경우', v: nb.상급, on: false, opt: true });
+    }
+    // 4대특정질병 치료·수술비(3대특정질병) — 급여 체외충격파쇄석술·제왕절개만출술은 각 연간 1회
+    const sp4 = policy.특정4 || {};
+    if (sp4.삼대 > 0 && s.name === '요로결석 체외충격파') {
+        rows.push({ k: '체외충격파쇄석술 급여 치료비', s: '4대특정질병 치료·수술비 · 급여', v: sp4.삼대, on: true, c: '연간1회' });
+    }
+    if (sp4.삼대 > 0 && s.name === '제왕절개') {
+        rows.push({ k: '제왕절개만출술 급여 수술비', s: '4대특정질병 치료·수술비 · 급여 · 질병수술비 면책과 무관', v: sp4.삼대, on: true, c: '연간1회' });
+    }
+    if (policy.심스텐트 > 0 && s.name === '관상동맥 스텐트') {
+        rows.push({ k: '심질환 스텐트삽입술 및 풍선혈관성형수술비', s: '급여', v: policy.심스텐트, on: true, c: '연간1회' });
     }
     if (s.special && policy.전용[s.special] != null) {
         rows.push({ k: `${s.special} 수술비`, s: '전용 담보', v: policy.전용[s.special], on: true });
