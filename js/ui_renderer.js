@@ -97,6 +97,15 @@ function renderResults(results, customerName = '고객', insurer = 'meritz', met
         onceOnlyTotalMin += (d.isolatedOnceMin || 0);
         onceOnlyTotalMax += (d.isolatedOnceMax || 0);
     });
+    // 메리츠 암 통합치료비는 카드마다 같은 줄을 품고 있다(면역 7천 = 약물 1천 + 표적 3천 + 면역 3천,
+    // 표적 4천 = 약물 1천 + 표적 3천). 카드 금액을 그대로 더하면 약물이 세 번, 표적이 두 번 세지고
+    // 연간 한도(가입금액)도 넘는다(실측: 기본형 1억이 한 해 2.2억으로 합산).
+    // 통합치료비 담보마다 지급표 줄을 한 번씩만 세고 연간 한도에서 자른다.
+    if (insurer === 'meritz') {
+        const adj = meritzBundleAnnualAdjust(summaryMap, results);
+        grandTotalMin += adj.min;
+        grandTotalMax += adj.max;
+    }
 
     // ── 커버리지 스냅샷 저장 (전 보험사 공통) ──
     if (['samsung', 'db', 'heungkuk', 'meritz', 'mirae'].includes(insurer) && typeof logCoverageSnapshot === 'function') {
@@ -1755,3 +1764,46 @@ window.submitErrorReport = async function(e) {
     }
 };
 
+
+
+// ── 메리츠 암 통합치료비 한 해 합계 ──
+// 카드별로 흩어진 통합치료비 줄을 담보 하나로 다시 모아, 같은 줄(약물·표적 등)은 한 번만 세고
+// 가입금액(= 연간 총 지급 한도, 인수지침 2610 「통합 암치료비 연간 총 지급액 한도」)에서 자른다.
+// 카드 합계에서 빼야 할 금액을 음수로 돌려준다.
+//   · 세부 줄(sub)의 합이 그 카드 금액과 같으면 분해된 것(면역 7천 = 1천+3천+3천) → 세부 줄로 센다.
+//   · 다르면(주요치료형: 약물 1천 안에 표적·면역이 '같은 1천'으로 적힘) 카드 금액 하나로 센다.
+//   · 통합치료비Ⅲ(범위형)은 지급 구조가 달라 손대지 않는다.
+function meritzBundleAnnualAdjust(summaryMap, results) {
+    const isBundle = src => /암\s*통합치료비/.test(src || '') && !/Ⅲ|III/.test(src || '');
+    const AMT_RE = /\s*([\d,.]+\s*억\s*(?:[\d,]+\s*만)?|[\d,]+\s*만)\s*원?\s*$/;
+    const keyOf = nm => String(nm || '').replace(AMT_RE, '').replace(/\([^)]*\)/g, '').replace(/\s+/g, '')
+        .replace(/(치료)?비$/, '').replace(/치료$/, '');
+    const bundles = new Map();
+    let cardMin = 0, cardMax = 0;
+    summaryMap.forEach(g => {
+        (g.items || []).forEach(it => {
+            if (it._expansion || it.tierExtra || !isBundle(it.source)) return;
+            const lo = parseKoAmount(it.amount);
+            const hi = it.maxAmount ? parseKoAmount(it.maxAmount) : lo;
+            cardMin += lo; cardMax += hi;
+            if (!bundles.has(it.source)) bundles.set(it.source, new Map());
+            const leaves = bundles.get(it.source);
+            const subs = (it.sub || []).map(t => ({ k: keyOf(t), v: (t.match(AMT_RE) ? parseKoAmount(t.match(AMT_RE)[1]) : 0) }));
+            const split = subs.length && subs.every(x => x.v > 0) && subs.reduce((n, x) => n + x.v, 0) === lo;
+            (split ? subs.map(x => [x.k, x.v, x.v]) : [[keyOf(it.name), lo, hi]]).forEach(([k, a, b]) => {
+                const e = leaves.get(k) || [0, 0];
+                leaves.set(k, [Math.max(e[0], a), Math.max(e[1], b)]);
+            });
+        });
+    });
+    let min = 0, max = 0;
+    bundles.forEach((leaves, src) => {
+        let lo = 0, hi = 0;
+        leaves.forEach(([a, b]) => { lo += a; hi += b; });
+        const hit = (results || []).find(r => r && r.name === src);
+        const cap = hit ? parseKoAmount(hit.amount) : 0;
+        if (cap > 0) { lo = Math.min(lo, cap); hi = Math.min(hi, cap); }
+        min += lo; max += hi;
+    });
+    return { min: min - cardMin, max: max - cardMax };
+}
