@@ -1556,3 +1556,15 @@ body[data-print] #circulatory-panel .cc-src{display:none}
 #caregiver-panel .cg-pnote{font-size:11px;color:var(--sf-muted);margin:6px 0 20px}
 @media (max-width:900px){ #caregiver-panel .cg-pros{grid-template-columns:repeat(2,minmax(0,1fr))} }
 @media (max-width:640px){ #caregiver-panel .cg-pros{grid-template-columns:1fr} }
+
+/* ── 수술비 묶음 머리글 · 연간 건수 ──
+   많이 받는 수술 / 분쟁 잦은 시술 / 그 밖의 수술 세 묶음으로 나눈다. */
+#surgery-panel .sg-sec{grid-column:1 / -1;display:flex;align-items:baseline;gap:8px;
+  margin:10px 2px 0;padding-bottom:6px;border-bottom:1px solid var(--sg-line)}
+#surgery-panel .sg-sec:first-child{margin-top:0}
+#surgery-panel .sg-sec b{font-size:13px;font-weight:800;color:var(--sg-ink);letter-spacing:-.01em}
+#surgery-panel .sg-sec span{font-size:11px;color:var(--sg-muted)}
+#surgery-panel .sg-freq{flex:none;font-style:normal;font-size:10.5px;font-weight:600;
+  color:var(--sg-muted);letter-spacing:0;font-variant-numeric:tabular-nums}
+#surgery-panel .sg-row.watch{border-style:dashed}
+body[data-print] #surgery-panel .sg-sec span{display:none}

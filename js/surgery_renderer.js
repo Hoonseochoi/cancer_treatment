@@ -361,6 +361,18 @@ function groupVariantsByAmount(cs) {
         .sort((a, b) => a.total - b.total);
 }
 
+// 연간 건수를 "연 69만건"처럼 줄인다. 통계가 없으면 freqNote(예: 검진 다빈도)를 쓴다.
+function surgeryFreqText(s) {
+    if (s.freq && s.freq[0] > 0) {
+        const n = s.freq[0];
+        const t = n >= 100000 ? Math.round(n / 10000) + '만'
+                : n >= 10000 ? (Math.round(n / 1000) / 10).toString().replace(/\.0$/, '') + '만'
+                : Math.round(n / 1000) + '천';
+        return `연 ${t}건`;
+    }
+    return s.freqNote || '';
+}
+
 function renderSurgeryPanel(results) {
     const host = document.getElementById('surgery-panel');
     if (!host || typeof SURGERY_DATA === 'undefined') return false;
@@ -370,13 +382,28 @@ function renderSurgeryPanel(results) {
     const fmt = n => formatKoAmount(n);
     const grade = g => `<span class="sg-chip sg-g${g}">${g}종</span>`;
 
-    const cards = SURGERY_DATA.map((s, i) => {
+    // 배치: ① 많이 받는 수술(hot 순위) ② 실손 분쟁이 잦은 시술(watch) ③ 그 밖은 연간 건수 순.
+    const sec = s => s.hot ? 0 : s.watch ? 1 : 2;
+    const ordered = SURGERY_DATA.map((s, i) => ({ s, i })).sort((a, b) =>
+        sec(a.s) - sec(b.s) || (a.s.hot || 0) - (b.s.hot || 0) ||
+        ((b.s.freq || [0])[0] - (a.s.freq || [0])[0]) || a.i - b.i).map(x => x.s);
+    const SEC_HEAD = [
+        ['많이 받는 수술 TOP 10', '국민건강보험공단 주요수술 통계 연간 건수 순'],
+        ['실손 청구·분쟁이 잦은 시술', '손해율이 급등해 심사가 까다로운 항목'],
+        ['그 밖의 수술', '연간 건수 순']
+    ];
+    let lastSec = -1;
+    const cards = ordered.map((s, i) => {
         const cs = s.variants.map(v => ({ v, r: calcSurgeryVariant(policy, s, v) }));
         const tot = cs.map(c => c.r.total);
         const lo = Math.min(...tot), hi = Math.max(...tot);
         // 손해율 TOP10은 금액이 0이어도 숨기지 않는다. "이 시술은 수술비가 안 나온다"는
         // 사실 자체가 상담에서 가장 중요한 정보라서다(하이푸·고주파절제 등).
-        if (hi === 0 && !s.hot) return '';
+        if (hi === 0 && !s.hot && !s.watch) return '';
+        // 묶음이 바뀌는 자리에 머리글을 한 줄 넣는다(그리드 전체 폭)
+        const head = sec(s) !== lastSec
+            ? `<div class="sg-sec"><b>${SEC_HEAD[sec(s)][0]}</b><span>${SEC_HEAD[sec(s)][1]}</span></div>` : '';
+        lastSec = sec(s);
         // 분류표에 대응 항목이 없으면 g5/g8이 null이다 — 뱃지에서 제외한다.
         const g5 = [...new Set(s.variants.map(v => v.g5))].filter(g => g != null).sort((a, b) => a - b);
         const g8 = [...new Set(s.variants.map(v => v.g8))].filter(g => g != null).sort((a, b) => a - b);
@@ -411,15 +438,16 @@ function renderSurgeryPanel(results) {
 
         // 손해율 상위가 아닌 수술은 이름과 금액만 작은 칸으로 — 지면과 같은 구성이다.
         // 전부 같은 크기로 벌리면 정작 상담에서 자주 나오는 수술이 묻힌다.
-        if (!s.hot && !none) {
-            return `<div class="sg-mini"><span class="n3" title="${s.name}">${clipName(s.name, 20)}</span>` +
+        if (!s.hot && !s.watch && !none) {
+            return head + `<div class="sg-mini"><span class="n3" title="${s.name}">${clipName(s.name, 20)}</span>` +
                    `<span class="a3">${lo === hi ? fmt(lo) : fmt(lo) + '~' + fmt(hi)}</span></div>`;
         }
 
-        return `<div class="sg-row${s.hot ? ' hot' : ''}${none ? ' none' : ''}" data-open="false">
+        const freqTxt = surgeryFreqText(s);
+        return head + `<div class="sg-row${s.hot ? ' hot' : ''}${s.watch ? ' watch' : ''}${none ? ' none' : ''}" data-open="false">
             <button class="sg-btn" aria-expanded="false">
               <span class="sg-l">
-                <span class="sg-name">${s.hot ? `<i class="sg-rank">${s.hot}</i>` : ''}${s.name}</span>
+                <span class="sg-name">${s.hot ? `<i class="sg-rank">${s.hot}</i>` : ''}${s.name}${freqTxt ? `<em class="sg-freq" title="${s.freq ? `${s.freq[1]}년 ${s.freq[2]} ${s.freq[0].toLocaleString()}건` : ''}">${freqTxt}</em>` : ''}</span>
                 <span class="sg-tags">
                   ${none ? '' : (policy.입원 || policy.통원 ? '<span class="sg-chip sg-base">질수</span>' : '')}
                   ${g5.map(grade).join('')}
@@ -429,7 +457,7 @@ function renderSurgeryPanel(results) {
                   ${s.benign ? '<span class="sg-chip sg-etc">양성신생물</span>' : ''}
                   ${s.special ? `<span class="sg-chip sg-etc">${s.special}</span>` : ''}
                   ${none ? '<span class="sg-chip sg-none">수술비 미해당</span>'
-                         : (noTier ? '<span class="sg-chip sg-warn">지급 분쟁 소지</span>' : '')}
+                         : (noTier || s.watch ? '<span class="sg-chip sg-warn">지급 분쟁 소지</span>' : '')}
                 </span>
               </span>
               <span class="sg-money">${none
@@ -479,7 +507,7 @@ function renderSurgeryPanel(results) {
         <p>가입한 수술비 담보 기준으로 각 수술에서 검토 가능한 금액입니다.</p>
       </div>
       ${covHtml}
-      <p class="sg-hot-legend"><i>1</i>~<i>9</i> 번호가 붙은 항목은 <strong>보험사 손해율이 급등한 수술</strong>입니다. 청구가 많은 만큼 상담에서도 가장 자주 나옵니다.</p>
+      <p class="sg-hot-legend"><i>1</i>~<i>10</i> 번호는 <strong>한 해 수술 건수 순위</strong>입니다(국민건강보험공단 「주요수술 통계연보」 2025년판, 일부 2023년판). 대장·위 용종 절제는 통계 대상 밖이지만 건강검진에서 가장 흔해 2위에 두었습니다.</p>
       <div class="sg-list">${cards}</div>
       <div class="sg-disc" data-open="false">
         <button class="sg-disc-btn" aria-expanded="false">
