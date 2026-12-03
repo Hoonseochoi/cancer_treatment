@@ -133,25 +133,33 @@ function matchGroupKey(policy, group, gwan) {
 }
 
 // 한 술기(variant)에 대해 검토 가능한 담보를 분해한다.
-// 질병 수술비 특별약관 제6조②의 KCD 면책은 질병 입원/통원 수술비와 N대질병 수술비에만
-// 적용된다. 1~5종·1~8종은 각각 별도 특약이라 이 면책을 받지 않으므로 그대로 지급된다.
+// 질병 수술비 특별약관 제6조②의 KCD 면책은 질병 입원/통원 수술비에만 적용된다.
+// 111대질병 수술비는 자기 제6조(대장 용종 내시경 절제·단순코골음·미용)만 있어 치핵 등은 그대로 나온다.
+// 1~5종·1~8종은 각각 별도 특약이라 이 면책을 받지 않으므로 그대로 지급된다.
 function calcSurgeryVariant(policy, s, v) {
     const rows = [];
     const ex = s.excl || null;
     const blocked = t => !!(ex && ex.tiers && ex.tiers.indexOf(t) >= 0);
-    const exWhy = ex ? `제6조②${ex.ho} ${ex.why}(${ex.kcd}) — 면책` : '';
+    // msg가 있으면 KCD 면책이 아니라 '수술의 정의'에서 빠진 시술이다(체외충격파쇄석술 등).
+    const exWhy = ex ? (ex.msg || `제6조②${ex.ho} ${ex.why}(${ex.kcd}) — 면책`) : '';
+    // 위내시경으로 뗀 위 용종은 대장이 아니라 위·십이지장 양성신생물이다.
+    const gastric = s.benign === '대장' && /위내시경|위\s*용종|위·십이지장/.test((v && v.label) || '');
+    const benign = gastric ? '위·십이지장' : s.benign;
 
     const base = Math.max(policy.입원, policy.통원);
     if (policy.mz) {
         // 메리츠 질병수술비 — 같은 질병으로 여러 번 수술해도 하나만(가입제안서 담보 설명)
-        const why = ex ? `질병수술비 면책 질병 ${ex.why}(${ex.kcd})` : '';
+        // msg 면책(수술의 정의 제외 시술)은 삼성 약관 기준이라 메리츠엔 적용하지 않는다.
+        const mzEx = ex && !ex.msg;
+        const why = mzEx ? `질병수술비 면책 질병 ${ex.why}(${ex.kcd})` : '';
+        const blockedM = mzEx && blocked('base');
         if (policy.입원 > 0) {
-            if (blocked('base')) rows.push({ k: '질병수술비', s: why, v: 0, on: false, c: '매회' });
+            if (blockedM) rows.push({ k: '질병수술비', s: why, v: 0, on: false, c: '매회' });
             else rows.push({ k: '질병수술비', s: '수술 1회당', v: policy.입원, on: true, c: '매회' });
         }
         if (policy.추가 > 0) {
             const k = '질병수술비(특정5대질병 제외)';
-            if (blocked('base')) rows.push({ k, s: why, v: 0, on: false, c: '매회' });
+            if (blockedM) rows.push({ k, s: why, v: 0, on: false, c: '매회' });
             else if (isMeritzFiveExcluded(s, v)) rows.push({ k, s: '특정5대질병(백내장·대장 용종 내시경 절제 등) — 지급 제외', v: 0, on: false });
             else rows.push({ k, s: '질병수술비에 더해 한 번 더', v: policy.추가, on: true, c: '매회' });
         }
@@ -182,7 +190,7 @@ function calcSurgeryVariant(policy, s, v) {
     // g5/g8이 null이면 분류표에 대응 항목이 없다는 뜻이다(하이푸 등 비수술 시술).
     // 지급 대상이 아니라는 사실 자체가 상담에서 중요하므로 0원 줄로 남겨 보여준다.
     if (v.g5 == null) {
-        rows.push({ k: '질병 1~5종 수술비', s: '1~5종 분류표에 해당 항목 없음', v: 0, on: false });
+        rows.push({ k: '질병 1~5종 수술비', s: v.x5 || '1~5종 분류표에 해당 항목 없음', v: 0, on: false });
     } else {
         const a5 = policy.종5[v.g5];
         const nm5 = policy.mz ? `수술비Ⅱ(1-5종)[질병${v.g5}종]` : `질병 1~5종 수술비(${v.g5}종)`;
@@ -226,8 +234,12 @@ function calcSurgeryVariant(policy, s, v) {
             .filter(Boolean)
             .map(key => ({ key, amt: policy.군[key] || 0 }))
             .sort((a, b) => b.amt - a.amt);
+        // 111대질병 수술비 제6조 1호 — 대장의 용종·양성신생물 내시경적 절제술은 보상하지 않는다.
+        const colon = s.benign === '대장' && !gastric;
         cands.forEach((c, i) => {
-            if (blocked('group')) {
+            if (colon) {
+                rows.push({ k: `질병군 수술비(${c.key})`, s: '제6조1호 대장 용종·양성신생물 내시경 절제 — 면책', v: 0, on: false });
+            } else if (blocked('group')) {
                 rows.push({ k: `질병군 수술비(${c.key})`, s: exWhy, v: 0, on: false });
             } else if (i === 0) {
                 rows.push({ k: `질병군 수술비(${c.key})`, s: v.gwan ? '관혈' : '비관혈',
@@ -238,12 +250,12 @@ function calcSurgeryVariant(policy, s, v) {
             }
         });
     }
-    if (s.benign && policy.양성[s.benign] != null) {
-        rows.push({ k: `통합 양성신생물 수술비(${s.benign})`, s: '가입 후 1년 이내 감액',
-                    v: policy.양성[s.benign], on: true });
+    if (benign && policy.양성[benign] != null) {
+        rows.push({ k: `통합 양성신생물 수술비(${benign})`, s: '가입 후 1년 이내 감액',
+                    v: policy.양성[benign], on: true });
     }
     // 위·십이지장·대장 용종은 떼면서 진단도 함께 붙으므로 용종 진단비가 같이 나온다.
-    if (policy.용종 > 0 && /대장|위·십이지장|식도·결장·항문/.test(s.benign || '')) {
+    if (policy.용종 > 0 && /대장|위·십이지장|식도·결장·항문/.test(benign || '')) {
         rows.push({ k: '위·십이지장, 대장 양성종양 및 용종 진단비', s: '연간 1회한',
                     v: policy.용종, on: true });
     }
