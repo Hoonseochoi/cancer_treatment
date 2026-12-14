@@ -56,7 +56,7 @@ const DISEASE_11_KEYWORDS = [
 
 // 간편보험(쉬운고지/3N5유형) "경증상병 예외인수" 진단명 키워드 (간편 예외질환.xlsx 기준,
 // 2026-06-26 정리 — 상세 조건은 옵시디언 "간편보험 경증상병 예외인수 기준.md" 참고).
-// - Q1(3개월 이내)·Q4(5년 이내)에 해당 진단명이 매칭되면 "경증프리패스" 빨간 태그를 추가로 띄운다.
+// - Q1(3개월 이내)·Q4(5년 이내)에 해당 진단명이 매칭되면 "간편 예외인수" 태그를 추가로 띄운다(삼성 회원은 규칙을 받아 프리패스와 구분).
 // - 실제 인수 여부는 입원기간(15일/14일 등)·수술조건·완전제거 고지 등 부가조건에 따라 갈리므로,
 //   이 키워드 매칭은 "간편보험 검토 대상일 수 있다"는 1차 힌트일 뿐 최종 인수가능 여부가 아니다.
 const LIGHT_INSURANCE_EXCEPTIONS = [
@@ -139,6 +139,9 @@ const SIMPLE_PRODUCTS = [
 // 로컬 테스트는 저장소에 올리지 않는 disclosure/private/uw_rules.json을 읽는다.
 let SIMPLE_FREEPASS_DISEASES = [];
 let SIMPLE_UW_GUIDE = [];
+let SIMPLE_FREEPASS_NOT = [];   // 이 말이 든 병명은 목록 낱말이 들어 있어도 경증 프리패스가 아니다
+let SIMPLE_UW_COMMON = {};      // { anyDiagnosis: {label, conditions[]}, notes: [] } — 심사 공통 기준
+let HEALTH_UW_NOTES = [];       // 건강보험(표준체) 인수 참고 [{ id, name, keywords, codes, not, lines[] }]
 
 // 온[ON]통보장은 355-5 / 365-5 / 365-6 고당지뇌심 유형을 고를 수 있다 — 같은 알릴사항이라 결과 안내에만 덧붙인다.
 const SIMPLE_NOTES = [
@@ -147,5 +150,5 @@ const SIMPLE_NOTES = [
 ];
 
 if (typeof module !== 'undefined') {
-  module.exports = { Q_DEFS, DISEASE_11, DISEASE_11_KEYWORDS, DISCLOSURE_EXCEPTIONS, LIGHT_INSURANCE_EXCEPTIONS, SIMPLE_DISEASES, SIMPLE_PRODUCTS, SIMPLE_NOTES, SIMPLE_FREEPASS_DISEASES, SIMPLE_UW_GUIDE };
+  module.exports = { Q_DEFS, DISEASE_11, DISEASE_11_KEYWORDS, DISCLOSURE_EXCEPTIONS, LIGHT_INSURANCE_EXCEPTIONS, SIMPLE_DISEASES, SIMPLE_PRODUCTS, SIMPLE_NOTES, SIMPLE_FREEPASS_DISEASES, SIMPLE_UW_GUIDE, SIMPLE_FREEPASS_NOT, SIMPLE_UW_COMMON, HEALTH_UW_NOTES };
 }

@@ -106,4 +106,37 @@ const TODAY = '2026-11-14';
   console.log('PASS: AI 추천 가이드 항목 고르기');
 }
 
+// 규칙 데이터의 제외 낱말(not)·원인 확인 시 긴 입원(alt)·공통 기준·인수 참고 — 실제 기준은 비공개라 가짜 병으로 본다
+{
+  globalThis.SIMPLE_UW_GUIDE = [
+    { id: 't-a', name: '가병', keywords: ['가병'], not: ['나가병'], codes: ['X1'], recent: null,
+      later: { admitDays: 5, surgery: 'any', coverage: '', alt: { days: 9, surgery: 'none', match: ['큰사고'], label: '큰사고면 9일까지', extra: ['사고 확인'] } } },
+  ];
+  globalThis.SIMPLE_FREEPASS_DISEASES = ['다병'];
+  globalThis.SIMPLE_FREEPASS_NOT = ['라다병'];
+  globalThis.HEALTH_UW_NOTES = [{ id: 'n1', name: '가병', keywords: ['가병'], not: ['나가병'], lines: ['참고'] }];
+  const mk = o => ({ 진단명: '', 진단코드: '', 코드추정: true, 최근진료일: '2026-05-01', 입원여부: true, 입원일수: 7, 수술여부: false, ...o });
+  assert.strictEqual(app.findUwEntry(mk({ 진단명: '가병' })).id, 't-a');
+  assert.strictEqual(app.findUwEntry(mk({ 진단명: '나가병' })), null);
+  assert.strictEqual(app.findUwEntry(mk({ 진단명: '나가병', 진단코드: 'X10', 코드추정: false })), null);
+  const over = app.uwDecision(mk({ 진단명: '가병' }), TODAY, []);
+  assert.ok(!over.ok && over.label.includes('큰사고면 9일까지'));
+  const alt = app.uwDecision(mk({ 진단명: '가병', 비고: '큰 사고로 입원' }), TODAY, []);
+  assert.ok(alt.ok && alt.conditions.includes('입원 9일 이내') && alt.conditions.includes('사고 확인'));
+  assert.ok(!app.uwDecision(mk({ 진단명: '가병', 비고: '큰 사고', 입원일수: 10 }), TODAY, []).ok);
+  // 공통 기준이 없으면 가이드에 없는 병은 예전처럼 판정하지 않는다
+  const visit = mk({ 진단명: '마병', 입원여부: false, 입원일수: null, 최근진료일: '2026-11-01' });
+  globalThis.SIMPLE_UW_COMMON = {};
+  assert.strictEqual(app.uwDecision(visit, TODAY, []), null);
+  globalThis.SIMPLE_UW_COMMON = { anyDiagnosis: { label: '인수', conditions: ['완치'] } };
+  assert.ok(app.uwDecision(visit, TODAY, []).ok);
+  assert.strictEqual(app.uwDecision({ ...visit, 상시복용여부: true }, TODAY, []), null);
+  assert.strictEqual(app.uwDecision({ ...visit, 재검사여부: true }, TODAY, []), null);
+  const status = h => app.evaluateSimpleProducts([h], TODAY).products.find(x => x.product.id === 'refresh-3n5').variants.find(x => x.label === '3.2.5').status;
+  assert.strictEqual(status(mk({ 진단명: '다병' })), 'freepass');
+  assert.strictEqual(status(mk({ 진단명: '라다병' })), 'no');
+  assert.deepStrictEqual(app.matchHealthNotes([mk({ 진단명: '가병' }), mk({ 진단명: '나가병' })]).map(x => x.names), [['가병']]);
+  console.log('PASS: 제외 낱말·긴 입원 예외·공통 기준·인수 참고');
+}
+
 console.log('전체 통과: assist.test.mjs');

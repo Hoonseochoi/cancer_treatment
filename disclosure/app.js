@@ -161,7 +161,7 @@ const RECORD_TYPES = ['진단', '입원', '통원', '수술', '시술', '투약'
 
 // 인수지침 24(심사 TIP): 수술이 아닌 시술·보존치료. 이 키워드면 AI가 "수술"로 옮겨도 시술로 본다.
 // 목록에 없는 처치를 AI가 "시술"로 판단한 경우는 놓치지 않게 수술로 두고 "원문 확인" 표시를 붙인다.
-const PROCEDURE_KEYWORDS = ['신경차단', '신경근차단', '경막외', '신경성형', '신경감압', '주사', '물리치료', '도수치료', '체외충격파', '프롤로', '약침', '침치료', '침술', '부항', '깁스', '보조기', '냉동치료', '압박스타킹'];
+const PROCEDURE_KEYWORDS = ['신경차단', '신경근차단', '경막외', '신경성형', '신경감압', '주사', '물리치료', '도수치료', '체외충격파', '프롤로', '약침', '침치료', '침술', '부항', '깁스', '보조기', '냉동치료', '압박스타킹', '방광경', '하이푸', '고강도초음파', '근종용해', '자궁동맥색전', '경화요법', '누점폐쇄'];
 
 // "ㄴ투약", "└ 인공수정체삽입술"처럼 위 병력에 딸린 치료 내용을 적는 줄
 const CONTINUATION_LINE_RE = /^\s*(?:ㄴ|└|↳|→|->)/;
@@ -890,7 +890,7 @@ function isExceptionDisease(name) {
   return DISCLOSURE_EXCEPTIONS.some(keyword => name.includes(keyword));
 }
 
-// 간편보험 경증상병 예외인수 키워드 매칭 — Q1/Q4 전용 "경증프리패스" 힌트 태그에 사용
+// 간편보험 경증상병 예외인수 키워드 매칭 — Q1/Q4 전용 힌트 태그(lightTag)에 사용
 function isLightInsuranceException(name) {
   if (!name) return false;
   return LIGHT_INSURANCE_EXCEPTIONS.some(keyword => name.includes(keyword));
@@ -1074,12 +1074,23 @@ function evaluateSimpleQuestion(q, h, todayStr) {
 const SIMPLE_FREEPASS_KINDS = ['recent3m', 'admitSurgery'];
 const inFreepassList = h => {
   const name = compactText(h.진단명);
+  // "간혈관종·수두증·후종인대골화증"처럼 경증 병명 낱말이 들어 있을 뿐인 다른 병은 뺀다
+  if (typeof SIMPLE_FREEPASS_NOT !== 'undefined' && SIMPLE_FREEPASS_NOT.some(k => name.includes(compactText(k)))) return false;
   return SIMPLE_FREEPASS_DISEASES.some(k => name.includes(compactText(k)));
 };
 function isFreepassHit(q, h, histories = []) {
   if (!SIMPLE_FREEPASS_KINDS.includes(q.kind) || h.입원일수 > 30) return false;
   const entry = findUwEntry(h, histories);
   return entry && typeof entry.freepass === 'boolean' ? entry.freepass : inFreepassList(h);
+}
+
+// 표준 탭 Q1·Q4 병력에 붙이는 간편 힌트. 프리패스(다음날 바로 인수)와 조건을 맞춰야 하는 예외인수는 다르므로 나눠 적는다.
+function lightTag(h, histories = []) {
+  if (typeof SIMPLE_UW_GUIDE === 'undefined' || !SIMPLE_UW_GUIDE.length) return isLightInsuranceException(h.진단명) ? '간편 예외인수' : null;
+  const entry = findUwEntry(h, histories);
+  const freepass = entry && typeof entry.freepass === 'boolean' ? entry.freepass : inFreepassList(h);
+  if (freepass && !(h.입원일수 > 30)) return '경증프리패스';
+  return entry ? '간편 예외인수' : null;
 }
 
 // ───── 간편보험 U/W가이드(삼성화재 전산 "간편보험 U/W가이드", data.js SIMPLE_UW_GUIDE) ─────
@@ -1108,15 +1119,28 @@ function uwFits(e, h, histories) {
   return true;
 }
 
-function findUwEntry(h, histories = []) {
-  if (typeof SIMPLE_UW_GUIDE === 'undefined') return null;
+// 병력이 가이드 항목(병명 낱말·KCD 코드)에 해당하는지
+function matchesUwItem(e, h) {
   const name = compactText(h.진단명);
   const code = h.코드추정 ? '' : String(h.진단코드 || '').replace(/[.\s]/g, '').toUpperCase();
   // 키워드가 배열이면 모두 들어 있어야 한다(["골절","손목"] = 손목 골절)
   const has = k => (Array.isArray(k) ? k.every(w => name.includes(compactText(w))) : name.includes(compactText(k)));
-  const matches = SIMPLE_UW_GUIDE.filter(e => e.keywords.some(has)
-    || (code && (e.codes || []).some(p => code.startsWith(p))));
-  return matches.find(e => uwFits(e, h, histories)) || null;
+  // not: 낱말이 겹칠 뿐인 다른 병("궤양성 대장염"은 장염이 아니다)
+  if ((e.not || []).some(has)) return false;
+  return e.keywords.some(has) || !!(code && (e.codes || []).some(p => code.startsWith(p)));
+}
+
+function findUwEntry(h, histories = []) {
+  if (typeof SIMPLE_UW_GUIDE === 'undefined') return null;
+  return SIMPLE_UW_GUIDE.find(e => matchesUwItem(e, h) && uwFits(e, h, histories)) || null;
+}
+
+// 건강보험(표준체)으로 넣을 때 참고할 인수 메모 — 병력에 해당하는 것만, 같은 메모는 한 번만
+function matchHealthNotes(histories) {
+  if (typeof HEALTH_UW_NOTES === 'undefined') return [];
+  return HEALTH_UW_NOTES
+    .map(note => ({ note, names: [...new Set(histories.filter(h => matchesUwItem(note, h)).map(h => h.진단명))] }))
+    .filter(x => x.names.length);
 }
 
 // 키워드·코드로 못 찾은 병력에 AI가 골라 준 가이드 항목(h.uwHint = 항목 id).
@@ -1134,7 +1158,12 @@ function findUwHintEntry(h, histories = []) {
 // 걸린 병력 하나에 가이드를 대 본다 → { ok, column, label, conditions[], coverage, entry } | null(가이드에 없음)
 function uwDecision(h, todayStr, histories = [], entryOverride = null) {
   const entry = entryOverride || findUwEntry(h, histories);
-  if (!entry) return null;
+  if (!entry) {
+    // 서버가 내려준 공통 기준이 있으면 가이드에 없는 병도 그 기준으로 본다. 치료가 끝나지 않은 병은 해당 없음
+    const any = typeof SIMPLE_UW_COMMON !== 'undefined' && SIMPLE_UW_COMMON.anyDiagnosis;
+    const closed = !h.입원여부 && !h.수술여부 && !h.재검사여부 && !h.상시복용여부 && !(h.계속투약일수 >= 30) && !h.치료내용미상;
+    return any && closed ? { entry: null, name: h.진단명, ok: true, column: 'A', label: any.label, conditions: any.conditions, coverage: '' } : null;
+  }
   const base = { entry, name: entry.name };
   if (!h.입원여부 && !h.수술여부) {
     // 3개월 안 확정진단만 있고(입원·수술·재검사·의심소견 없음) 완치면 전담보 인수
@@ -1147,15 +1176,20 @@ function uwDecision(h, todayStr, histories = [], entryOverride = null) {
   if (!rule) return { ...base, ok: false, column, label: '치료종결 3개월 안에는 비대상', conditions: [], coverage: '' };
   const fail = why => ({ ...base, ok: false, column, label: why, conditions: [], coverage: rule.coverage || '' });
   if (rule.admitNone && h.입원여부) return fail('입원했으면 불가(통원 제거만)');
-  if (h.입원여부 && rule.admitDays && h.입원일수 > rule.admitDays) return fail(`입원 ${rule.admitDays}일 초과`);
+  // alt: 원인이 확인되면 더 긴 입원도 받아주는 병. 병력에 그 원인이 적혀 있을 때만 인정한다
+  const over = h.입원여부 && rule.admitDays && h.입원일수 > rule.admitDays;
+  const alt = over && rule.alt && h.입원일수 <= rule.alt.days && !(rule.alt.surgery === 'none' && h.수술여부) ? rule.alt : null;
+  const altMatched = alt && alt.match.some(k => compactText(`${h.진단명 || ''}${h.비고 || ''}${h.원본 || ''}`).includes(compactText(k)));
+  if (over && !altMatched) return fail(`입원 ${rule.admitDays}일 초과${alt ? ` — ${alt.label}` : ''}`);
   if (rule.surgery === 'none' && h.수술여부) return fail('수술하면 불가');
   if (rule.surgery === 'required' && !h.수술여부) return fail('수술(완전제거)해야 인수');
   const conditions = [
     rule.immediate,
     rule.admitNone && '입원 없이 통원',
-    rule.admitDays && `입원 ${rule.admitDays}일 이내${h.입원여부 && h.입원일수 == null ? '(입원일수 확인)' : ''}`,
+    rule.admitDays && `입원 ${altMatched ? alt.days : rule.admitDays}일 이내${h.입원여부 && h.입원일수 == null ? '(입원일수 확인)' : ''}`,
     rule.surgeryText,
     ...(rule.extra || []),
+    ...(altMatched ? alt.extra || [] : []),
   ].filter(Boolean);
   return { ...base, ok: true, column, label: rule.coverage ? '조건부 인수' : '전담보 인수', conditions, coverage: rule.coverage || '' };
 }
@@ -1231,6 +1265,8 @@ if (typeof module !== 'undefined') {
   module.exports.evaluateSimpleProducts = evaluateSimpleProducts;
   module.exports.evaluateSimpleQuestion = evaluateSimpleQuestion;
   module.exports.findUwEntry = findUwEntry;
+  module.exports.matchHealthNotes = matchHealthNotes;
+  module.exports.lightTag = lightTag;
   module.exports.uwDecision = uwDecision;
   module.exports.findUwHintEntry = findUwHintEntry;
   module.exports.isExceptionDisease = isExceptionDisease;
@@ -1519,6 +1555,8 @@ if (typeof document !== 'undefined') {
     const simple = document.getElementById('simple-result');
     if (standard) standard.hidden = mode !== 'standard';
     if (simple) simple.hidden = mode !== 'simple';
+    const health = document.getElementById('health-notes');
+    if (health) health.hidden = mode !== 'standard' || !Number(health.dataset.count);
   }
 
   // 걸린 병력 한 줄: 진단명 + 이유. 프리패스로 넘어가는 건 따로 표시한다.
@@ -1683,7 +1721,7 @@ if (typeof document !== 'undefined') {
     cards.forEach(x => grid.appendChild(buildSimpleProductCard(x)));
     container.appendChild(grid);
     const foot = el('ul', 'sp-foot');
-    SIMPLE_NOTES.forEach(t => foot.appendChild(el('li', '', t)));
+    [...SIMPLE_NOTES, ...(SIMPLE_UW_COMMON.notes || [])].forEach(t => foot.appendChild(el('li', '', t)));
     container.appendChild(foot);
   }
 
@@ -1722,6 +1760,7 @@ if (typeof document !== 'undefined') {
     const result = classifyHistories(histories, TODAY_ISO);
     carryOverOpenDetails(result);
     renderClassifyResult(result);
+    renderHealthNotes();
     renderSimpleResult(simpleState() === 'allowed' ? evaluateSimpleProducts(histories, TODAY_ISO) : null);
     renderUnclassified(result);
     if (typeof DisclosureAssist !== 'undefined') DisclosureAssist.render(histories);
@@ -1737,6 +1776,30 @@ if (typeof document !== 'undefined') {
   // 직접 체크를 해제한 것만 이 Set에 들어가므로, 다른 필드를 수정해 화면이
   // 다시 그려져도 사용자가 해제한 상태가 의도치 않게 되돌아가지 않는다.
   const uncheckedKeys = new Set();
+
+  // 표준 탭 아래: 병력마다 건강보험 인수 참고(삼성 회원에게만 서버가 내려준 메모). 해당 병력이 없으면 자리도 없다
+  function renderHealthNotes() {
+    const box = document.getElementById('health-notes');
+    if (!box) return;
+    const matched = simpleState() === 'allowed' ? matchHealthNotes(histories) : [];
+    box.innerHTML = '';
+    box.hidden = !matched.length || disclosureMode !== 'standard';
+    box.dataset.count = matched.length;
+    if (!matched.length) return;
+    box.append(el('div', 'hn-title', '건강보험 인수 참고'),
+      el('p', 'hn-lead', '고지할 병력을 건강보험으로 넣을 때의 심사 기준이에요. 최종 조건은 심사 결과를 따라요.'));
+    matched.forEach(({ note, names }) => {
+      const item = el('div', 'hn-item');
+      const head = el('div', 'hn-head');
+      const shown = names.filter(n => n !== note.name);
+      head.append(el('b', '', note.name));
+      if (shown.length) head.append(el('span', 'hn-names', shown.slice(0, 3).join(', ') + (shown.length > 3 ? ` 외 ${shown.length - 3}건` : '')));
+      const ul = el('ul', 'hn-lines');
+      note.lines.forEach(t => ul.appendChild(el('li', '', t)));
+      item.append(head, ul);
+      box.appendChild(item);
+    });
+  }
 
   function renderClassifyResult(result) {
     const container = document.getElementById('classify-result');
@@ -1793,11 +1856,12 @@ if (typeof document !== 'undefined') {
         badge.textContent = cat === 'e' ? '예외질환(확인필요)' : (cat === 'r' ? '확인필요' : '분류완료');
         checkLabel.appendChild(badge);
 
-        // Q1·Q4에서 간편보험 경증상병 예외인수 키워드와 매칭되면 빨간 "경증프리패스" 힌트 태그 추가
-        if ((q.id === 'Q1' || q.id === 'Q4') && isLightInsuranceException(h.진단명)) {
+        // Q1·Q4 병력이 간편보험에서 프리패스·예외인수 대상이면 힌트 태그 추가
+        const light = q.id === 'Q1' || q.id === 'Q4' ? lightTag(h, histories) : null;
+        if (light) {
           const lightBadge = document.createElement('span');
           lightBadge.className = 'cat-badge cat-light';
-          lightBadge.textContent = '경증프리패스';
+          lightBadge.textContent = light;
           checkLabel.appendChild(lightBadge);
         }
 

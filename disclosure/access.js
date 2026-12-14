@@ -123,6 +123,9 @@ const DisclosureAccess = (function () {
       if (res.ok && data.allowed && data.rules) {
         SIMPLE_UW_GUIDE = data.rules.guide || [];
         SIMPLE_FREEPASS_DISEASES = data.rules.freepass || [];
+        SIMPLE_FREEPASS_NOT = data.rules.freepassNot || [];
+        SIMPLE_UW_COMMON = data.rules.common || {};
+        HEALTH_UW_NOTES = data.rules.health || [];
         simpleState = 'allowed';
       } else {
         simpleState = res.ok ? 'denied' : 'error';
