@@ -151,15 +151,10 @@ async function processFile(file) {
             const dnM = text.match(/설계번호\s*[:：]?\s*([\w\-]+)/);
             if (dnM) samsungMeta.designNo = dnM[1].trim();
 
-            // ── 무료 부가서비스(병원동행/가정케어) 감지 ──
-            // 뒤쪽 안내 페이지 본문은 인포그래픽 이미지라 OCR 없인 못 읽지만, OCR은 페이지당
-            // 수십 초가 걸려 이 정보 하나 때문에 강제로 돌리기엔 배보다 배꼽이 큼. 대신 텍스트
-            // 레이어만으로도 잡히는 "부가서비스 이용 안내" 표지 문구 유무로 병원동행을 판단하고,
-            // 온[ON]통보장 상품은 항상 병원동행+가정케어 둘 다 제공한다고 하드코딩으로 처리한다.
-            const hasServicePage = /부가서비스\s*(이용\s*)?안내/.test(text);
-            const isOntongProduct = /온.{0,6}통보장/.test(text);
-            samsungMeta.hasHospitalCompanionService = hasServicePage || isOntongProduct;
-            samsungMeta.hasHomeCareService = isOntongProduct;
+            // ── 부가서비스 ──
+            // 상품·담보·보험료로 쓸 수 있는 서비스를 고른다(js/services.js). 담보 결과(results)가
+            // 나온 뒤에 계산하므로 여기서는 안내면이 있는지만 남겨 둔다.
+            samsungMeta.hasServicePage = /부가서비스\s*이용\s*안내|부가서비스\s*안내/.test(text);
             // 납입면제 담보 가입 여부 — 간병인 지원 장의 '납입면제 가능' 장점을 이때만 보인다.
             // 담보 목록 화이트리스트에 없는 담보라 결과(results)가 아니라 원문에서 찾는다.
             samsungMeta.hasWaiver = /보험료\s*납입면제대상/.test(text);
@@ -341,6 +336,15 @@ async function processFile(file) {
         // PDF 표지가 "OOO님을 위한"을 찍으려면 이름이 밖에서도 보여야 한다.
         // 제안서에서 못 찾으면 위쪽에서 이미 '고객'으로 채워져 있다.
         window.__customerName = customerName;
+        if (insurer === 'samsung' && typeof detectSamsungServices === 'function') {
+            samsungMeta.services = detectSamsungServices({
+                productName: samsungMeta.productName, premium: samsungMeta.premium,
+                text, results, hasServicePage: samsungMeta.hasServicePage
+            });
+            const svOn = (samsungMeta.services && samsungMeta.services.on) || [];
+            // 간병인 탭의 '퇴원 후 가정케어' 안내 — 세 가지 가정케어 중 하나라도 되면
+            samsungMeta.hasHomeCareService = svOn.some(k => /^care/.test(k));
+        }
         window.__insurerKey = insurer;
         window.__fiveTypeCycle = samsungMeta.fiveTypeCycle || '';
         renderResults(results, customerName, insurer, samsungMeta);

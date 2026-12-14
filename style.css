@@ -733,7 +733,10 @@ strong {
 @media (max-width:900px){ .sg-disc-rest{columns:1} }
 @media (max-width:640px){
   #surgery-toggle{margin-left:0;width:100%}
-  #surgery-toggle button{flex:1;justify-content:center}
+  /* 탭이 다섯 개까지 늘어도 글자가 세로로 쪼개지지 않게 — 넘치면 옆으로 민다 */
+  #surgery-toggle{overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  #surgery-toggle::-webkit-scrollbar{display:none}
+  #surgery-toggle button{flex:1 0 auto;justify-content:center;white-space:nowrap;padding-left:11px;padding-right:11px}
   .sg-list{grid-template-columns:1fr}
   .sg-btn{flex-direction:column;align-items:flex-start}
   .sg-money{text-align:left;display:flex;align-items:baseline;gap:8px}
@@ -1568,3 +1571,56 @@ body[data-print] #circulatory-panel .cc-src{display:none}
   color:var(--sg-muted);letter-spacing:0;font-variant-numeric:tabular-nums}
 #surgery-panel .sg-row.watch{border-style:dashed}
 body[data-print] #surgery-panel .sg-sec span{display:none}
+
+/* ── 부가서비스 탭(js/services.js) ── */
+#services-panel{--sv:#1F3A68}
+#services-panel .sv-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:22px}
+#services-panel .sv-card{border:1px solid var(--sf-rule);border-radius:var(--sf-r);padding:16px 18px;background:#fff}
+#services-panel .sv-ct{display:flex;align-items:center;gap:8px}
+#services-panel .sv-ico{color:var(--sv);display:flex;flex:none}
+#services-panel .sv-ti{font-size:15px;font-weight:800;color:var(--sf-ink);letter-spacing:-.02em}
+#services-panel .sv-big{margin-left:auto;font-size:17px;font-weight:800;letter-spacing:-.03em;color:var(--sv);white-space:nowrap}
+#services-panel .sv-s{font-size:12.5px;color:var(--sf-ink-2);line-height:1.6;margin:9px 0 0}
+#services-panel .sv-pts{list-style:none;margin:8px 0 0;padding:0}
+#services-panel .sv-pts li{font-size:12px;color:var(--sf-ink-2);line-height:1.65;padding-left:12px;position:relative}
+#services-panel .sv-pts li::before{content:"";position:absolute;left:2px;top:8px;width:4px;height:4px;border-radius:50%;background:var(--sf-muted)}
+#services-panel .sv-dl{display:grid;grid-template-columns:48px 1fr;gap:4px 6px;margin:11px 0 0;padding-top:10px;border-top:1px dotted var(--sf-rule)}
+#services-panel .sv-dl dt{font-size:11.5px;color:var(--sf-muted);font-weight:600}
+#services-panel .sv-dl dd{font-size:12px;color:var(--sf-ink);font-weight:600;line-height:1.5;margin:0}
+#services-panel .sv-rows{list-style:none;margin:0 0 22px;padding:0;border:1px solid var(--sf-rule);border-radius:var(--sf-r);overflow:hidden;background:#fff}
+#services-panel .sv-rows li{display:flex;align-items:center;gap:12px;padding:11px 16px}
+#services-panel .sv-rows li + li{border-top:1px solid var(--sf-rule-2)}
+#services-panel .sv-rt{flex:none;width:150px;font-size:13px;font-weight:700;color:var(--sf-ink)}
+#services-panel .sv-rw{flex:1;min-width:0;font-size:12px;color:var(--sf-ink-2);line-height:1.5}
+#services-panel .sv-rf{flex:none;width:92px;font-size:11.5px;color:var(--sf-muted)}
+#services-panel .sv-rb{flex:none;min-width:96px;text-align:right;font-size:13.5px;font-weight:800;color:var(--sv);letter-spacing:-.02em}
+#services-panel .sv-apply{display:flex;align-items:center;gap:22px;border:1px solid var(--sf-rule);border-radius:var(--sf-r);
+  background:var(--sf-wash);padding:15px 20px;margin-bottom:22px}
+#services-panel .sv-flow{flex:1;display:flex;align-items:center;gap:6px}
+#services-panel .sv-step{flex:1;text-align:center}
+#services-panel .sv-step b{display:block;font-size:13px;font-weight:700;color:var(--sf-ink)}
+#services-panel .sv-step em{display:block;margin-top:2px;font-style:normal;font-size:11px;color:var(--sf-muted)}
+#services-panel .sv-arw{color:var(--sf-muted);font-size:18px}
+#services-panel .sv-call{flex:none;padding-left:22px;border-left:1px solid var(--sf-rule)}
+#services-panel .sv-call span,#services-panel .sv-call em{display:block;font-style:normal;font-size:11.5px;color:var(--sf-muted)}
+#services-panel .sv-call b{font-family:'Plus Jakarta Sans',sans-serif;font-size:24px;font-weight:800;letter-spacing:-.02em;color:var(--sv);line-height:1.25}
+#services-panel .sv-more{border:1px dashed var(--sf-rule);border-radius:var(--sf-r);padding:12px 16px;margin-bottom:22px}
+#services-panel .sv-more summary{cursor:pointer;font-size:12.5px;font-weight:700;color:var(--sf-ink-2)}
+#services-panel .sv-more ul{list-style:none;margin:8px 0 0;padding:0}
+#services-panel .sv-more li{display:flex;gap:12px;font-size:12px;padding:6px 0;border-top:1px dotted var(--sf-rule);color:var(--sf-ink-2)}
+#services-panel .sv-more li b{flex:none;width:160px;color:var(--sf-ink)}
+#services-panel .sv-keep{list-style:none;margin:0 0 16px;padding:0;display:flex;flex-direction:column;gap:7px}
+#services-panel .sv-keep li{font-size:13px;color:var(--sf-ink-2);line-height:1.6;padding-left:16px;position:relative}
+#services-panel .sv-keep li::before{content:"";position:absolute;left:3px;top:9px;width:6px;height:6px;border-radius:50%;background:var(--sv)}
+#services-panel .sv-disc{font-size:11px;color:var(--sf-muted);line-height:1.6;margin:4px 2px 0}
+@media (max-width:640px){
+  #services-panel .sv-cards{grid-template-columns:1fr}
+  #services-panel .sv-rows li{flex-wrap:wrap;gap:2px 10px}
+  #services-panel .sv-rt{width:auto;flex:1}
+  #services-panel .sv-rb{order:2;min-width:0}
+  #services-panel .sv-rw{order:3;flex-basis:100%}
+  #services-panel .sv-rf{order:4;width:100%}
+  #services-panel .sv-apply{flex-direction:column;align-items:stretch;gap:14px}
+  #services-panel .sv-call{padding:12px 0 0;border-left:0;border-top:1px solid var(--sf-rule)}
+  #services-panel .sv-more li{flex-direction:column;gap:2px}
+}

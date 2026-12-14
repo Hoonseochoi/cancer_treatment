@@ -507,7 +507,7 @@ function renderSurgeryPanel(results) {
         <p>가입한 수술비 담보 기준으로 각 수술에서 검토 가능한 금액입니다.</p>
       </div>
       ${covHtml}
-      <p class="sg-hot-legend"><i>1</i>~<i>10</i> 번호는 <strong>한 해 수술 건수 순위</strong>입니다(국민건강보험공단 「주요수술 통계연보」 2025년판, 일부 2023년판). 대장·위 용종 절제는 통계 대상 밖이지만 건강검진에서 가장 흔해 2위에 두었습니다.</p>
+      <p class="sg-hot-legend"><i>1</i>~<i>10</i> 번호는 <strong>한 해 수술 건수 순위</strong>입니다(국민건강보험공단 「주요수술 통계연보」 2025년판, 일부 2023년판). 대장 용종 절제는 통계 대상 밖이지만 건강검진에서 가장 흔해 2위에 두었습니다.</p>
       <div class="sg-list">${cards}</div>
       <div class="sg-disc" data-open="false">
         <button class="sg-disc-btn" aria-expanded="false">
@@ -580,11 +580,16 @@ function setupSurgeryToggle(results, insurer) {
     const cgCount = (results || []).filter(r => r && r.kind === 'caregiver').length;
     const hasCare = smartOk && cgCount > 0 && !!cgPanel &&
         typeof renderCaregiverPanel === 'function' && renderCaregiverPanel(results);
-    if (!hasSurgery && !hasCirc && !hasCare) {
+    // 부가서비스 탭 — 상품·담보·보험료로 실제 쓸 수 있는 서비스가 있을 때만(js/services.js)
+    const svPanel = document.getElementById('services-panel');
+    const sv = insurer === 'samsung' ? (window.__lastMeta || {}).services : null;
+    const hasServices = !!svPanel && typeof renderServicesPanel === 'function' && renderServicesPanel(sv);
+    if (!hasSurgery && !hasCirc && !hasCare && !hasServices) {
         wrap.classList.add('hidden');
         panel.classList.add('hidden');
         ccPanel.classList.add('hidden');
         if (cgPanel) cgPanel.classList.add('hidden');
+        if (svPanel) svPanel.classList.add('hidden');
         return;
     }
 
@@ -593,7 +598,8 @@ function setupSurgeryToggle(results, insurer) {
     // '암 치료비는 최대 0원' 카드와 빈 화면이 먼저 보였다(실측: 백정진님 제안서).
     // PDF·표지는 이 버튼 목록(availableCaptureViews)을 따르므로 함께 빠진다.
     const hasCancer = !!grid.querySelector('.premium-card');
-    const first = hasCancer ? 'cancer' : hasSurgery ? 'surgery' : hasCirc ? 'circulatory' : 'caregiver';
+    const first = hasCancer ? 'cancer' : hasSurgery ? 'surgery' : hasCirc ? 'circulatory'
+        : hasCare ? 'caregiver' : 'services';
     const btn = (v, label) =>
         `<button type="button" data-v="${v}" aria-selected="${v === first}">${label}</button>`;
 
@@ -602,13 +608,15 @@ function setupSurgeryToggle(results, insurer) {
       ${hasCancer ? btn('cancer', '암 보장') : ''}
       ${hasSurgery ? btn('surgery', `수술비 <span class="sg-badge">${count}</span>`) : ''}
       ${hasCirc ? btn('circulatory', `뇌·심장 <span class="sg-badge">${ccCount}</span>`) : ''}
-      ${hasCare ? btn('caregiver', `간병인 <span class="sg-badge">${cgCount}</span>`) : ''}`;
+      ${hasCare ? btn('caregiver', `간병인 <span class="sg-badge">${cgCount}</span>`) : ''}
+      ${hasServices ? btn('services', `부가서비스 <span class="sg-badge">${sv.on.length}</span>`) : ''}`;
     const show = v => {
         wrap.querySelectorAll('button[data-v]').forEach(x =>
             x.setAttribute('aria-selected', String(x.dataset.v === v)));
         panel.classList.toggle('hidden', v !== 'surgery');
         ccPanel.classList.toggle('hidden', v !== 'circulatory');
         if (cgPanel) cgPanel.classList.toggle('hidden', v !== 'caregiver');
+        if (svPanel) svPanel.classList.toggle('hidden', v !== 'services');
         grid.classList.toggle('hidden', v !== 'cancer');
         const other = document.getElementById('other-panel-container');
         if (other) other.classList.toggle('hidden', v !== 'cancer');
@@ -620,7 +628,8 @@ function setupSurgeryToggle(results, insurer) {
         const header = document.getElementById('result-header');
         if (header) header.textContent = v === 'surgery' ? '수술비 한눈에 보기'
             : v === 'circulatory' ? '뇌·심장 한눈에 보기'
-            : v === 'caregiver' ? '간병인 지원 한눈에 보기' : '보장 내역 한눈에 보기';
+            : v === 'caregiver' ? '간병인 지원 한눈에 보기'
+            : v === 'services' ? '부가서비스 한눈에 보기' : '보장 내역 한눈에 보기';
     };
     wrap.onclick = e => {
         const b = e.target.closest('button[data-v]');

@@ -41,8 +41,10 @@ const CAREGIVER_SERVICE = {
     homeCare: {
         title: '퇴원 후 집에서도 · 가정케어',
         line: '전문 요양보호사가 집으로 · 조건별 최대 10회(1회 4시간)',
-        chips: ['암·뇌혈관·허혈성심장 진단', '관절 수술'],
-        phone: { number: '1600-8204', note: '삼성화재 전용 가정케어 콜센터' }
+        chips: ['암·뇌혈관·허혈성심장 진단', '간·폐·신장 수술', '관절 수술'],
+        // 전용 번호는 온통보장 안내문 것. 다른 상품은 제휴사가 달라 고객센터로 안내한다
+        phone: { number: '1588-5114', note: '삼성화재 고객센터' },
+        phoneOntong: { number: '1600-8204', note: '삼성화재 전용 가정케어 콜센터' }
     },
     // 상황별 하루 평균 비용 — 일당이 실제 부담을 얼마나 덮는지 가늠하게 한다
     cost: {
@@ -122,6 +124,12 @@ function buildCaregiverPolicy(results) {
 }
 
 // 상해·질병 금액 묶어 쓰기 — 같으면 한 번, 다르면 나눠서
+// 가정케어 콜센터는 상품마다 다르다(온통보장은 전용 번호) — services.js가 정한 쪽을 따른다
+function cgHomePhone(sv) {
+  const h = CAREGIVER_SERVICE.homeCare;
+  const p = sv && sv.phone === 'ontong' ? h.phoneOntong : h.phone;
+  return `${p.number} · ${p.note}`;
+}
 function cgAmount(list) {
     const causes = list.map(x => x.cause).filter(Boolean);
     const vals = [...new Set(list.map(x => x.disp))];
@@ -280,7 +288,7 @@ function renderCaregiverPanel(results) {
         <div class="cg-hh"><b>${S.homeCare.title}</b><span class="cg-tag">부가서비스</span></div>
         <p>${S.homeCare.line}</p>
         <div class="cg-chips">${S.homeCare.chips.map(c => `<span>${c}</span>`).join('')}</div>
-        <p class="cg-hp">가정케어 신청 ${S.homeCare.phone.number} · ${S.homeCare.phone.note}</p>
+        <p class="cg-hp">가정케어 신청 ${cgHomePhone(meta.services)}</p>
       </div>` : '';
 
     host.innerHTML = `
@@ -419,7 +427,7 @@ function sheetCaregiver(d) {
            <div class="cg-hh"><b>${S.homeCare.title}</b><span class="cg-tag">부가서비스</span></div>
            <p>${S.homeCare.line}</p>
            <div class="cg-chips">${S.homeCare.chips.map(c => `<span>${c}</span>`).join('')}</div>
-           <p>가정케어 신청 ${S.homeCare.phone.number} · ${S.homeCare.phone.note}</p></div>` : ''}
+           <p>가정케어 신청 ${cgHomePhone(d.services)}</p></div>` : ''}
          <p class="cg-disc">${S.disclaimer}</p>
        </div>` +
       sheetFoot(p.mz ? '메리츠화재 가입제안서 · 간병인지원 특약에 관한 사항 기준'

@@ -285,7 +285,7 @@ async function renderSheetCanvas(innerHtml, accent, accentSoft) {
         `position:fixed;left:-99999px;top:0;width:${SHEET_W}px;height:${SHEET_H}px;` +
         'z-index:-1;pointer-events:none');
     host.innerHTML =
-        `<style>${sheetCss()}${typeof caregiverSheetCss === 'function' ? caregiverSheetCss() : ''}</style>` +
+        `<style>${sheetCss()}${typeof caregiverSheetCss === 'function' ? caregiverSheetCss() : ''}${typeof servicesSheetCss === 'function' ? servicesSheetCss() : ''}</style>` +
         `<div class="sheet" style="--ac:${accent};--acs:${accentSoft}">${innerHtml}</div>`;
     document.body.appendChild(host);
     try {
@@ -744,6 +744,8 @@ function buildSheetData(results, meta, customerName) {
     // ── 간병인 지원 ──
     d.caregiver = (typeof buildCaregiverPolicy === 'function') ? buildCaregiverPolicy(R) : null;
     d.hasHomeCare = !!M.hasHomeCareService;
+    // ── 부가서비스 ──
+    d.services = M.services || null;
     d.hasWaiver = !!M.hasWaiver;
     d.summary = Object.assign({
         cancerDx: dxSum,
@@ -800,6 +802,9 @@ async function renderSheetPages(results, meta, customerName) {
     }
     if (d.caregiver && typeof sheetCaregiver === 'function') {
         pages.push({ html: sheetCaregiver(d), ac: CG_COLOR.c, acs: CG_COLOR.s });
+    }
+    if (d.services && typeof sheetServices === 'function') {
+        pages.push({ html: sheetServices(d), ac: SV_COLOR.c, acs: SV_COLOR.s });
     }
     // 쪽 번호는 실제로 실린 지면 수로 매긴다. 고정값(02/05 …)이라 지면이 빠지거나
     // 늘면 번호가 어긋났다. 표지가 01이다.
